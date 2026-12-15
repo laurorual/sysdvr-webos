@@ -126,7 +126,7 @@ if(SYSDVR_BUILD_WEBOS)
         src/sft_protocol.c
         src/sft_pacer.c
         src/sft_input.c
-        src/ndl_media.c
+        src/ndl_media_v2.c
         src/sdl_shell.c
         src/ui.c
     )
