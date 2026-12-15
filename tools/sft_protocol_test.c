@@ -1,6 +1,8 @@
 #include "sft/protocol.h"
 #include <stdio.h>
 #include <string.h>
+#include <sys/socket.h>
+#include <unistd.h>
 
 static int failures = 0;
 
@@ -34,6 +36,44 @@ static sft_packet_header hdr(unsigned short flags, unsigned int w,
     return out;
 }
 
+static void raw_header(unsigned char raw[SFT_HEADER_SIZE], unsigned short flags,
+                       unsigned int w, unsigned int h, unsigned int len)
+{
+    memset(raw, 0, SFT_HEADER_SIZE);
+    put32(raw, 0, SFT_MAGIC);
+    put16(raw, 4, SFT_PROTOCOL_VERSION);
+    put16(raw, 6, flags);
+    put32(raw, 8, w); put32(raw, 12, h); put32(raw, 20, len);
+}
+
+static void read_packet_skips_keepalive(void)
+{
+    int fds[2];
+    if (socketpair(AF_UNIX, SOCK_STREAM, 0, fds) != 0) {
+        assert_case(0, "socketpair for keepalive read");
+        return;
+    }
+
+    unsigned char stream[3 * SFT_HEADER_SIZE + 4];
+    raw_header(stream, 0, 0, 0, 0);
+    raw_header(stream + SFT_HEADER_SIZE, SFT_FLAG_INPUT, 0, 0, 0);
+    raw_header(stream + 2 * SFT_HEADER_SIZE, SFT_FLAG_VIDEO | SFT_FLAG_KEY, 1280, 720, 4);
+    memcpy(stream + 3 * SFT_HEADER_SIZE, "\0\0\0\1", 4);
+    assert_case(write(fds[1], stream, sizeof(stream)) == (ssize_t)sizeof(stream),
+                "write keepalive stream");
+
+    atomic_bool running = true;
+    sft_packet_header h;
+    uint8_t payload[16];
+    size_t size = 0;
+    int rc = sft_read_packet(fds[0], &running, &h, payload, sizeof(payload), &size);
+    assert_case(rc == 1 && sft_packet_is_video(&h) && size == 4,
+                "read_packet skips keepalives and returns the next packet");
+
+    close(fds[0]);
+    close(fds[1]);
+}
+
 int main(void)
 {
     sft_packet_header h;
@@ -57,6 +97,15 @@ int main(void)
     h = hdr(SFT_FLAG_AUDIO | SFT_FLAG_CROP, 48000, 2, 4096);
     assert_case(sft_validate_header(&h) != 0, "crop audio rejected");
 
+    h = hdr(0, 0, 0, 0);
+    assert_case(sft_header_is_keepalive(&h), "empty keepalive header recognised");
+    h = hdr(SFT_FLAG_INPUT, 0, 0, 0);
+    assert_case(sft_header_is_keepalive(&h), "keepalive with INPUT recognised");
+    h = hdr(SFT_FLAG_AUDIO, 48000, 2, 0);
+    assert_case(!sft_header_is_keepalive(&h), "empty audio is not a keepalive");
+    h = hdr(0, 0, 0, 16);
+    assert_case(!sft_header_is_keepalive(&h), "flagless header with payload is not a keepalive");
+
     h = hdr(SFT_FLAG_VIDEO | 0x100u, 1280, 720, 2000);
     assert_case(sft_validate_header(&h) != 0, "unknown future flag rejected");
 
@@ -65,6 +114,8 @@ int main(void)
 
     h = hdr(SFT_FLAG_VIDEO, 1920, 1200, 3000);
     assert_case(sft_validate_header(&h) != 0, "video dimension guard");
+
+    read_packet_skips_keepalive();
 
     printf("SFTR v2 compatibility: %s\n", failures ? "FAILED" : "PASS");
     return failures ? 1 : 0;
