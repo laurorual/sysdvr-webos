@@ -127,6 +127,7 @@ if(SYSDVR_BUILD_WEBOS)
         src/sft_pacer.c
         src/sft_input.c
         src/ndl_media.c
+        src/ndl_media_v1.c
         src/ndl_media_v2.c
         src/sdl_shell.c
         src/ui.c
@@ -148,6 +149,9 @@ if(SYSDVR_BUILD_WEBOS)
         ${SDL2_LIBRARY_DIRS}
     )
 
+    set_source_files_properties(src/ndl_media_v1.c PROPERTIES
+        COMPILE_DEFINITIONS NDL_DIRECTMEDIA_API_VERSION=1
+    )
     set_source_files_properties(src/ndl_media_v2.c PROPERTIES
         COMPILE_DEFINITIONS NDL_DIRECTMEDIA_API_VERSION=2
     )

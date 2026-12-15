@@ -20,3 +20,17 @@ ndl_feed_result ndl_media_v2_feed_video(ndl_media_v2 *player, const void *data, 
 ndl_feed_result ndl_media_v2_feed_audio(ndl_media_v2 *player, const void *data, size_t size,
                                         uint64_t pts_us);
 void ndl_media_v2_destroy(ndl_media_v2 *player);
+
+typedef struct ndl_media_v1 ndl_media_v1;
+
+ndl_media_v1 *ndl_media_v1_create(const char *app_id);
+bool ndl_media_v1_open(ndl_media_v1 *player, int encoded_width, int encoded_height,
+                       int audio_sample_rate, int audio_channels,
+                       int display_width, int display_height);
+bool ndl_media_v1_open_video_only(ndl_media_v1 *player, int encoded_width, int encoded_height,
+                                  int display_width, int display_height);
+ndl_feed_result ndl_media_v1_feed_video(ndl_media_v1 *player, const void *data, size_t size,
+                                        uint64_t pts_us);
+ndl_feed_result ndl_media_v1_feed_audio(ndl_media_v1 *player, const void *data, size_t size,
+                                        uint64_t pts_us);
+void ndl_media_v1_destroy(ndl_media_v1 *player);
