@@ -1,13 +1,17 @@
-#include "sysdvr/ndl_media.h"
+#include "ndl_media_backend.h"
 #include "sysdvr/log.h"
 
 #include <NDL_directmedia.h>
+
+/* Missing from the webOS 4 library, which keeps the same SONAME. */
+#pragma weak NDL_DirectMediaLoad
+#pragma weak NDL_DirectMediaUnload
 #include <pthread.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <time.h>
 
-struct ndl_media {
+struct ndl_media_v2 {
     bool initialized;
     bool loaded;
 
@@ -48,9 +52,9 @@ static void media_event(int type, long long value, const char *text)
             type, value, text ? text : "");
 }
 
-ndl_media *ndl_media_create(const char *app_id)
+ndl_media_v2 *ndl_media_v2_create(const char *app_id)
 {
-    ndl_media *p = calloc(1, sizeof(*p));
+    ndl_media_v2 *p = calloc(1, sizeof(*p));
     if (!p) {
         return NULL;
     }
@@ -78,7 +82,7 @@ ndl_media *ndl_media_create(const char *app_id)
 }
 
 static bool ndl_media_open_internal(
-    ndl_media *p,
+    ndl_media_v2 *p,
     int ew,
     int eh,
     bool with_audio,
@@ -124,8 +128,8 @@ static bool ndl_media_open_internal(
     return true;
 }
 
-bool ndl_media_open(
-    ndl_media *p,
+bool ndl_media_v2_open(
+    ndl_media_v2 *p,
     int ew,
     int eh,
     int sample_rate,
@@ -136,8 +140,8 @@ bool ndl_media_open(
     return ndl_media_open_internal(p, ew, eh, true, sample_rate, channels, dw, dh);
 }
 
-bool ndl_media_open_video_only(
-    ndl_media *p,
+bool ndl_media_v2_open_video_only(
+    ndl_media_v2 *p,
     int ew,
     int eh,
     int dw,
@@ -147,7 +151,7 @@ bool ndl_media_open_video_only(
 }
 
 static ndl_feed_result feed_locked(
-    ndl_media *p,
+    ndl_media_v2 *p,
     const void *data,
     size_t size,
     uint64_t pts_us,
@@ -226,8 +230,8 @@ static ndl_feed_result feed_locked(
     return rc == 0 ? NDL_FEED_OK : NDL_FEED_RETRY;
 }
 
-ndl_feed_result ndl_media_feed_video(
-    ndl_media *p,
+ndl_feed_result ndl_media_v2_feed_video(
+    ndl_media_v2 *p,
     const void *data,
     size_t size,
     uint64_t pts_us)
@@ -235,8 +239,8 @@ ndl_feed_result ndl_media_feed_video(
     return feed_locked(p, data, size, pts_us, false);
 }
 
-ndl_feed_result ndl_media_feed_audio(
-    ndl_media *p,
+ndl_feed_result ndl_media_v2_feed_audio(
+    ndl_media_v2 *p,
     const void *data,
     size_t size,
     uint64_t pts_us)
@@ -244,7 +248,7 @@ ndl_feed_result ndl_media_feed_audio(
     return feed_locked(p, data, size, pts_us, true);
 }
 
-void ndl_media_destroy(ndl_media *p)
+void ndl_media_v2_destroy(ndl_media_v2 *p)
 {
     if (!p) {
         return;
