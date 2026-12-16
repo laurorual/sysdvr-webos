@@ -1,6 +1,7 @@
 #include "sysdvr/stream_backend.h"
 #include "sft/audio.h"
 #include "sft/discovery.h"
+#include "sft/pacer.h"
 #include "sft/protocol.h"
 #include "sysdvr/log.h"
 #include "sysdvr/ndl_media.h"
@@ -91,6 +92,20 @@ static bool submit_video(
     return false;
 }
 
+typedef struct sft_feed_ctx {
+    sft_worker *worker;
+    ndl_media *player;
+    uint64_t timeline_base_us;
+} sft_feed_ctx;
+
+static bool pacer_feed(void *arg, const uint8_t *data, size_t size)
+{
+    sft_feed_ctx *c = arg;
+    uint64_t now = monotonic_us();
+    uint64_t pts_us = now >= c->timeline_base_us ? now - c->timeline_base_us : 0;
+    return submit_video(c->worker, c->player, data, size, pts_us);
+}
+
 static void log_status_packet(sft_worker *w, const uint8_t *payload, size_t size)
 {
     if (size < 8) {
@@ -138,6 +153,9 @@ static void *sft_stream_thread(void *opaque)
     uint32_t last_sequence = 0;
     uint64_t timeline_wall_base = 0;
     uint64_t last_video_wall = 0;
+    sft_feed_ctx feed_ctx = { .worker = w };
+    sft_pacer *pacer = sft_pacer_create(pacer_feed, &feed_ctx);
+    if (pacer == NULL) LOGF("[pacer] could not start; feeding frames on arrival\n");
     uint64_t last_key_request = 0;
     uint64_t last_stats_wall = monotonic_us();
     uint64_t last_stats_bytes = 0;
@@ -147,6 +165,7 @@ static void *sft_stream_thread(void *opaque)
 
     if (payload == NULL) {
         LOGF("[sft] payload allocation failed\n");
+        sft_pacer_destroy(pacer);
         atomic_store(&w->failed, true);
         atomic_store(&w->finished, true);
         return NULL;
@@ -281,6 +300,7 @@ static void *sft_stream_thread(void *opaque)
         }
 
         if (player == NULL || h.width != decoder_w || h.height != decoder_h) {
+            sft_pacer_flush(pacer);
             if (player != NULL) {
                 ndl_media_destroy(player);
                 player = NULL;
@@ -300,6 +320,8 @@ static void *sft_stream_thread(void *opaque)
             decoder_w = h.width;
             decoder_h = h.height;
             timeline_wall_base = now;
+            feed_ctx.player = player;
+            feed_ctx.timeline_base_us = now;
             LOGF("[sft-video] NDL ready encoded=%ux%u display=%dx%d seq=%u\n",
                  decoder_w, decoder_h, w->display_w, w->display_h, h.sequence);
 
@@ -314,7 +336,9 @@ static void *sft_stream_thread(void *opaque)
         waiting_key = false;
         uint64_t pts_us = now >= timeline_wall_base ? now - timeline_wall_base : 0;
 
-        if (!submit_video(w, player, payload, size, pts_us)) {
+        bool fed = pacer ? sft_pacer_push(pacer, payload, size, now)
+                         : submit_video(w, player, payload, size, pts_us);
+        if (!fed) {
             atomic_store(&w->failed, true);
             break;
         }
@@ -349,12 +373,14 @@ static void *sft_stream_thread(void *opaque)
                  sft_audio_queued_ms(&audio),
                  (unsigned long long)w->ndl_retries);
             sysdvr_log_transport_metrics(w->fd, "periodic");
+            sft_pacer_log_stats(pacer);
             last_stats_wall = now;
             last_stats_bytes = total_bytes;
         }
     }
 
     if (audio_open_attempted) sft_audio_close(&audio);
+    sft_pacer_destroy(pacer);
     if (player != NULL) ndl_media_destroy(player);
     free(payload);
 
