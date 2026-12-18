@@ -148,6 +148,110 @@ static void log_status_packet(sft_worker *w, const uint8_t *payload, size_t size
     pthread_mutex_unlock(&w->status_lock);
 }
 
+typedef struct sft_report_writer {
+    FILE *file;
+    char path[1024];
+    uint64_t bytes;
+    bool discarding;
+} sft_report_writer;
+
+static void report_writer_reset(sft_report_writer *writer)
+{
+    writer->file = NULL;
+    writer->path[0] = '\0';
+    writer->bytes = 0;
+    writer->discarding = false;
+}
+
+static void report_writer_close_partial(sft_report_writer *writer)
+{
+    if (writer->file != NULL) {
+        fclose(writer->file);
+        LOGF("[sft-report] connection ended; partial report left at %s (%llu bytes)\\n",
+             writer->path, (unsigned long long)writer->bytes);
+    }
+    report_writer_reset(writer);
+}
+
+static bool report_writer_open(sft_report_writer *writer)
+{
+    char *directory = SDL_GetPrefPath("laurorual", "sysdvr-webos");
+    if (directory == NULL) {
+        LOGF("[sft-report] could not get app data directory: %s\\n", SDL_GetError());
+        writer->discarding = true;
+        return false;
+    }
+
+    time_t now = time(NULL);
+    struct tm local = {0};
+    char stamp[32] = "unknown-time";
+    if (localtime_r(&now, &local) != NULL)
+        (void)strftime(stamp, sizeof(stamp), "%Y%m%d-%H%M%S", &local);
+
+    int n = snprintf(writer->path, sizeof(writer->path),
+                     "%sswitch-frame-tap-report-%s.txt", directory, stamp);
+    SDL_free(directory);
+    if (n < 0 || (size_t)n >= sizeof(writer->path)) {
+        LOGF("[sft-report] report path is too long\\n");
+        writer->discarding = true;
+        return false;
+    }
+
+    writer->file = fopen(writer->path, "wb");
+    if (writer->file == NULL) {
+        LOGF("[sft-report] could not create %s\\n", writer->path);
+        writer->path[0] = '\0';
+        writer->discarding = true;
+        return false;
+    }
+
+    LOGF("[sft-report] receiving console diagnostic report into %s\\n", writer->path);
+    return true;
+}
+
+static void report_writer_chunk(
+    sft_report_writer *writer,
+    const uint8_t *payload,
+    size_t size,
+    bool final_chunk)
+{
+    if (writer->file == NULL && !writer->discarding)
+        (void)report_writer_open(writer);
+
+    if (writer->file != NULL) {
+        if ((uint64_t)size > SFT_MAX_REPORT_TOTAL - writer->bytes) {
+            LOGF("[sft-report] report exceeded %u-byte safety limit; discarding remainder\\n",
+                 SFT_MAX_REPORT_TOTAL);
+            fclose(writer->file);
+            writer->file = NULL;
+            writer->discarding = true;
+        } else if (fwrite(payload, 1, size, writer->file) != size) {
+            LOGF("[sft-report] write failed; discarding remainder for %s\\n", writer->path);
+            fclose(writer->file);
+            writer->file = NULL;
+            writer->discarding = true;
+        } else {
+            writer->bytes += size;
+        }
+    }
+
+    if (!final_chunk) return;
+
+    if (writer->file != NULL) {
+        bool ok = fflush(writer->file) == 0;
+        if (fclose(writer->file) != 0) ok = false;
+        if (ok) {
+            LOGF("[sft-report] report saved: %s (%llu bytes)\\n",
+                 writer->path, (unsigned long long)writer->bytes);
+        } else {
+            LOGF("[sft-report] report file may be incomplete: %s\\n", writer->path);
+        }
+    } else if (writer->discarding) {
+        LOGF("[sft-report] report was received but could not be saved locally\\n");
+    }
+    report_writer_reset(writer);
+}
+
 static void *sft_stream_thread(void *opaque)
 {
     sft_worker *w = (sft_worker *)opaque;
@@ -168,6 +272,7 @@ static void *sft_stream_thread(void *opaque)
     bool last_input_on = false;
     bool input_flag_reported = false;
     bool unexpected_crop_reported = false;
+    sft_report_writer report = {0};
 
     if (payload == NULL) {
         LOGF("[sft] payload allocation failed\n");
@@ -199,6 +304,11 @@ static void *sft_stream_thread(void *opaque)
         }
 
         ++w->packets;
+
+        if (sft_packet_is_report(&h)) {
+            report_writer_chunk(&report, payload, size, h.height == 1u);
+            continue;
+        }
 
         /* INPUT is a capability flag on video/status headers. */
         {
@@ -377,6 +487,7 @@ static void *sft_stream_thread(void *opaque)
         }
     }
 
+    report_writer_close_partial(&report);
     if (audio_open_attempted) sft_audio_close(&audio);
     if (player != NULL) ndl_media_destroy(player);
     free(payload);
@@ -487,6 +598,16 @@ session_result frametap_run_stream_session(
         if (!sdl_shell_poll(shell, &action)) {
             if (global_stop) *global_stop = 1;
             break;
+        }
+
+        if (action == SDL_SHELL_ACTION_REPORT) {
+            static const char request_report[4] = {'S', 'F', 'T', 'G'};
+            if (send_console_message(&worker, request_report, sizeof(request_report), "SFTG")) {
+                LOGF("[sft-report] requested console diagnostics; waiting for report chunks\\n");
+            } else {
+                atomic_store(&worker.failed, true);
+                break;
+            }
         }
 
         if (input_ready) {
