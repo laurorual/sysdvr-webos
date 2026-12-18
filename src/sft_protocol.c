@@ -258,6 +258,47 @@ bool sft_packet_is_key(const sft_packet_header *h, const uint8_t *payload, size_
     return false;
 }
 
+
+static void store_le32(uint8_t *p, uint32_t value)
+{
+    p[0] = (uint8_t)value;
+    p[1] = (uint8_t)(value >> 8);
+    p[2] = (uint8_t)(value >> 16);
+    p[3] = (uint8_t)(value >> 24);
+}
+
+static void store_le64(uint8_t *p, uint64_t value)
+{
+    for (unsigned i = 0; i < 8; ++i) p[i] = (uint8_t)(value >> (8u * i));
+}
+
+static int32_t clamp_input_axis(int32_t value)
+{
+    if (value < -32767) return -32767;
+    if (value > 32767) return 32767;
+    return value;
+}
+
+void sft_encode_input_message(
+    uint8_t out[SFT_INPUT_MESSAGE_SIZE],
+    bool controller_present,
+    uint64_t buttons,
+    int32_t left_x, int32_t left_y,
+    int32_t right_x, int32_t right_y)
+{
+    if (out == NULL) return;
+    memset(out, 0, SFT_INPUT_MESSAGE_SIZE);
+    memcpy(out, "SFTI", 4);
+    if (!controller_present) return;
+
+    store_le32(out + 4, SFT_INPUT_PAD_ON);
+    store_le64(out + 8, buttons & SFT_INPUT_BUTTON_MASK);
+    store_le32(out + 16, (uint32_t)clamp_input_axis(left_x));
+    store_le32(out + 20, (uint32_t)clamp_input_axis(left_y));
+    store_le32(out + 24, (uint32_t)clamp_input_axis(right_x));
+    store_le32(out + 28, (uint32_t)clamp_input_axis(right_y));
+}
+
 int sft_request_keyframe(int fd)
 {
     static const char request[4] = {'S', 'F', 'T', 'K'};

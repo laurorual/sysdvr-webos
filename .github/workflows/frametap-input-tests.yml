@@ -1,0 +1,54 @@
+name: Frame Tap controller input checks
+
+on:
+  pull_request:
+    paths:
+      - 'CMakeLists.txt'
+      - 'include/sft/**'
+      - 'src/**'
+      - 'tools/sft_protocol_test.c'
+      - '.github/workflows/frametap-input-tests.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  host-tests:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v5
+      - name: Install Ninja
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq ninja-build
+      - name: Configure
+        run: cmake -S . -B build-host -G Ninja -DSYSDVR_BUILD_HOST_TEST=ON -DSYSDVR_BUILD_WEBOS=OFF
+      - name: Build
+        run: cmake --build build-host
+      - name: Test
+        run: ctest --test-dir build-host --output-on-failure
+
+  webos-cross-build:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v5
+      - name: Install Ninja
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq ninja-build
+      - name: Setup webOS NDK
+        id: ndk
+        uses: webosbrew/setup-webos-ndk-action@cd1c0f56e95cef71864abf66805da24428fd8ff2
+        with:
+          install-location: /tmp
+      - name: Configure webOS target
+        env:
+          WEBOS_TOOLCHAIN_FILE: ${{ steps.ndk.outputs.cmake-toolchain }}
+        run: |
+          cmake -S . -B build-webos -G Ninja \
+            -DCMAKE_TOOLCHAIN_FILE="$WEBOS_TOOLCHAIN_FILE" \
+            -DSYSDVR_BUILD_WEBOS=ON \
+            -DSYSDVR_BUILD_HOST_TEST=OFF \
+            -DCMAKE_BUILD_TYPE=Release
+      - name: Build webOS client
+        run: cmake --build build-webos --target sysdvr-webos

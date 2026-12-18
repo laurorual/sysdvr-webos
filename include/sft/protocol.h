@@ -24,8 +24,12 @@ extern "C" {
 /* v0.7.16: optional source crop metadata, only sent after SFTC opt-in. */
 #define SFT_FLAG_CROP      0x20u
 #define SFT_FLAG_CROP_MID  0x40u
-/* v0.7.20: console allows remote controller input (SFTI). We do not send it. */
+/* v0.7.20: console advertises whether remote controller input (SFTI) is enabled. */
 #define SFT_FLAG_INPUT     0x80u
+
+#define SFT_INPUT_MESSAGE_SIZE 32u
+#define SFT_INPUT_PAD_ON 1u
+#define SFT_INPUT_BUTTON_MASK (0xFFFFull | (1ull << 18) | (1ull << 19))
 
 typedef struct sft_packet_header {
     uint32_t magic;
@@ -82,6 +86,15 @@ bool sft_packet_is_video(const sft_packet_header *header);
 bool sft_packet_is_audio(const sft_packet_header *header);
 bool sft_packet_is_status(const sft_packet_header *header);
 bool sft_packet_is_key(const sft_packet_header *header, const uint8_t *payload, size_t size);
+
+/* Encode one 32-byte little-endian SFTI controller state message. */
+void sft_encode_input_message(
+    uint8_t out[SFT_INPUT_MESSAGE_SIZE],
+    bool controller_present,
+    uint64_t buttons,
+    int32_t left_x, int32_t left_y,
+    int32_t right_x, int32_t right_y
+);
 
 /* Ask current Switch Frame Tap releases for a fresh keyframe. */
 int sft_request_keyframe(int fd);
