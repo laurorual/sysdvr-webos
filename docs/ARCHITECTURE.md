@@ -23,13 +23,26 @@ Both streams use SysDVR timestamps and feed the same DirectMedia player.
 
 ```text
 TCP 9950 / SFTR v2
-       ├─ H.264 ─ keyframe/sequence recovery ─ NDL DirectMedia video-only
-       └─ PCM 48 kHz stereo ─ bounded SDL audio queue
+   ├─ H.264 video ─ console-age timeline ─ bounded pacer ─ NDL DirectMedia
+   ├─ PCM 48 kHz stereo ─ adaptive, bounded SDL audio queue
+   ├─ status packets ─ waiting-screen status text
+   ├─ viewer-input capability ─ SDL GameController poll ─ SFTI over TCP
+   └─ SFTG report chunks ─ validation ─ local report file
 ```
 
-Frame Tap does not currently expose a shared presentation clock comparable to SysDVR. The client therefore keeps audio latency bounded instead of allowing stale PCM to accumulate across transport stalls.
+### Video and audio timing
 
-The video backend requests a fresh keyframe with `SFTK` after discontinuities, waits for an IDR before resuming dependent P-frames, and recreates the NDL decoder when the encoded resolution changes.
+For each video frame, the client reconstructs its presentation time from the packet arrival time and SFTR v2 `console_age_us`. A dedicated pacer schedules NDL submission against a rolling 95th-percentile latency estimate, bounded to a 10–120 ms target with a 40 ms startup target. Original console presentation timestamps are retained for NDL PTS. The frame queue is bounded by 32 frames and 24 MiB.
+
+Audio remains on SDL's PCM queue. Playback begins with a 40 ms cushion; the cushion adapts after underruns and recovers after stable playback, with a 160 ms hard queue ceiling. Stale incoming PCM is discarded rather than flushing audio that is already queued. The audio buffer resets after long stalls and console source restarts.
+
+### Controller input and diagnostic reports
+
+SFTI controller polling stays on the SDL/UI thread. The console's viewer-input capability is read from video/status headers; normal PCM packets do not alter that state. SFTI, SFTK keyframe requests and SFTG report requests share a TCP send mutex so their bytes cannot interleave.
+
+SFTG report chunks are validated separately from PCM audio and are never sent to the audio device. Reports are stored under SDL's app preference-data directory, with an 8 MiB total limit. The current report trigger is F2 on an external keyboard; there is no remote-friendly LG remote shortcut yet. The client does not upload report files.
+
+The backend continues to request fresh keyframes with `SFTK` after discontinuities, waits for an IDR before resuming dependent P-frames, and recreates the NDL decoder when the encoded resolution changes. It does not opt into SFTC client-side cropping; the Switch performs picture cropping/scaling.
 
 ## Reconnect policy
 
@@ -37,4 +50,4 @@ Transport failures return to the common preferred-console reconnect state. Frame
 
 ## Logging
 
-The app uses a single launch log. Frame Tap adds slow-payload timing, receive-queue depth and TCP state/RTT metrics where the platform exposes them.
+The app uses a single launch log. Frame Tap adds slow-payload timing, receive-queue depth and TCP state/RTT metrics where the platform exposes them, plus pacing/audio counters and the local path of any completed or partial SFTG report.
