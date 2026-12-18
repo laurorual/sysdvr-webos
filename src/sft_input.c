@@ -10,7 +10,7 @@ static void close_controller(sft_input *input)
 {
     if (input->controller != NULL) {
         const char *name = SDL_GameControllerName(input->controller);
-        LOGF("[sft-input] controller detached: %s\\n", name ? name : "unknown");
+        LOGF("[sft-input] controller detached: %s\n", name ? name : "unknown");
         SDL_GameControllerClose(input->controller);
         input->controller = NULL;
     }
@@ -29,14 +29,14 @@ static void discover_controller(sft_input *input)
 
         SDL_GameController *controller = SDL_GameControllerOpen(i);
         if (controller == NULL) {
-            LOGF("[sft-input] could not open controller index=%d: %s\\n",
+            LOGF("[sft-input] could not open controller index=%d: %s\n",
                  i, SDL_GetError());
             continue;
         }
 
         input->controller = controller;
         const char *name = SDL_GameControllerName(controller);
-        LOGF("[sft-input] controller connected: %s\\n",
+        LOGF("[sft-input] controller connected: %s\n",
              name ? name : "unknown");
         break;
     }
@@ -97,7 +97,7 @@ bool sft_input_open(sft_input *input)
     memset(input, 0, sizeof(*input));
 
     if (SDL_InitSubSystem(SDL_INIT_GAMECONTROLLER) != 0) {
-        LOGF("[sft-input] SDL game-controller init failed: %s\\n", SDL_GetError());
+        LOGF("[sft-input] SDL game-controller init failed: %s\n", SDL_GetError());
         return false;
     }
 
