@@ -17,11 +17,18 @@ typedef struct sink {
 static bool feed(void *ctx,const uint8_t *data,size_t size,uint64_t pts)
 {
     sink *s=ctx;unsigned id=0;
-    if(size!=sizeof(id)||s->count>=128)return false;
+    if(size!=sizeof(id)||s->count>=128){
+        fprintf(stderr,"test sink rejected frame size=%zu count=%u\\n",size,s->count);
+        return false;
+    }
     memcpy(&id,data,sizeof(id));
     if(s->count&&id!=s->last+1u)s->in_order=0;
     s->last=id;s->times[s->count]=now_us();s->pts[s->count]=pts;++s->count;
-    return s->fail_at<0||(int)id!=s->fail_at;
+    if(s->fail_at>=0&&(int)id==s->fail_at){
+        fprintf(stderr,"test sink injected failure id=%u\\n",id);
+        return false;
+    }
+    return true;
 }
 
 static void push_jittered(sft_pacer *p,unsigned first,unsigned n,uint64_t base,uint64_t frame_us)
@@ -32,8 +39,11 @@ static void push_jittered(sft_pacer *p,unsigned first,unsigned n,uint64_t base,u
         uint64_t arrival=now_us(),presentation=base+(uint64_t)i*frame_us;
         uint64_t age=arrival>presentation?arrival-presentation:0;
         unsigned id=first+i;
-        check(sft_pacer_push(p,(const uint8_t*)&id,sizeof(id),arrival,(uint32_t)age,
-                             (uint64_t)i*frame_us),"jittered frame accepted");
+        bool accepted=sft_pacer_push(p,(const uint8_t*)&id,sizeof(id),arrival,(uint32_t)age,
+                                     (uint64_t)i*frame_us);
+        if(!accepted)fprintf(stderr,"test push rejected id=%u i=%u age=%llu failed=%d\\n",
+                             id,i,(unsigned long long)age,sft_pacer_failed(p)?1:0);
+        check(accepted,"jittered frame accepted");
     }
 }
 
