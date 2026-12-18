@@ -49,11 +49,17 @@ int sft_parse_header(
     sft_packet_header *out
 );
 
+/* An empty header (no packet-type flags, no payload): the console checking
+ * that a viewer is still reading. Consoles send it over TCP too, for example
+ * while switching from the HOME menu to a game. */
+bool sft_header_is_keepalive(const sft_packet_header *header);
+
 /* Validate header semantics and payload bounds. Returns 0 on success. */
 int sft_validate_header(const sft_packet_header *header);
 
 /*
  * Read one packet while periodically checking `running`.
+ * Keepalive headers are consumed silently and never returned.
  * Idle between headers may last indefinitely. Once a header/payload starts,
  * the read fails only after 3 seconds without forward progress. Successful
  * partial reads extend the deadline so large congested frames can still finish.
