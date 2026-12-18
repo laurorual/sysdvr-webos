@@ -152,6 +152,8 @@ typedef struct sft_report_writer {
     FILE *file;
     char path[1024];
     uint64_t bytes;
+    uint32_t last_sequence;
+    bool have_sequence;
     bool discarding;
 } sft_report_writer;
 
@@ -160,6 +162,8 @@ static void report_writer_reset(sft_report_writer *writer)
     writer->file = NULL;
     writer->path[0] = '\0';
     writer->bytes = 0;
+    writer->last_sequence = 0;
+    writer->have_sequence = false;
     writer->discarding = false;
 }
 
@@ -306,6 +310,16 @@ static void *sft_stream_thread(void *opaque)
         ++w->packets;
 
         if (sft_packet_is_report(&h)) {
+            if (h.sequence == 0u &&
+                (report.file != NULL || report.discarding || report.bytes > 0u)) {
+                LOGF("[sft-report] new report started before previous report completed\\n");
+                report_writer_close_partial(&report);
+            } else if (report.have_sequence && h.sequence != report.last_sequence + 1u) {
+                LOGF("[sft-report] chunk sequence discontinuity expected=%u got=%u\\n",
+                     report.last_sequence + 1u, h.sequence);
+            }
+            report.last_sequence = h.sequence;
+            report.have_sequence = true;
             report_writer_chunk(&report, payload, size, h.height == 1u);
             continue;
         }
