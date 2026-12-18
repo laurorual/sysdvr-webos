@@ -113,6 +113,37 @@ static void test_input_encoding(void)
                 "SFTI release clears sticks");
 }
 
+static void read_packet_returns_report(void)
+{
+    int fds[2];
+    if (socketpair(AF_UNIX, SOCK_STREAM, 0, fds) != 0) {
+        assert_case(0, "socketpair for report read");
+        return;
+    }
+
+    static const unsigned char body[] = "diagnostic";
+    unsigned char stream[SFT_HEADER_SIZE + sizeof(body) - 1u];
+    raw_header(stream, SFT_FLAG_AUDIO | SFT_FLAG_REPORT, 0, 1,
+               (unsigned int)(sizeof(body) - 1u));
+    memcpy(stream + SFT_HEADER_SIZE, body, sizeof(body) - 1u);
+    assert_case(write(fds[1], stream, sizeof(stream)) == (ssize_t)sizeof(stream),
+                "write diagnostic report packet");
+
+    atomic_bool running = true;
+    sft_packet_header header;
+    uint8_t payload[64];
+    size_t payload_size = 0;
+    int rc = sft_read_packet(fds[0], &running, &header,
+                             payload, sizeof(payload), &payload_size);
+    assert_case(rc == 1 && sft_packet_is_report(&header) &&
+                header.height == 1u && payload_size == sizeof(body) - 1u &&
+                memcmp(payload, body, sizeof(body) - 1u) == 0,
+                "read_packet returns the final diagnostic report chunk");
+
+    close(fds[0]);
+    close(fds[1]);
+}
+
 int main(void)
 {
     test_input_encoding();
@@ -169,6 +200,7 @@ int main(void)
     assert_case(sft_validate_header(&h) != 0, "video dimension guard");
 
     read_packet_skips_keepalive();
+    read_packet_returns_report();
 
     printf("SFTR v2 compatibility: %s\n", failures ? "FAILED" : "PASS");
     return failures ? 1 : 0;
