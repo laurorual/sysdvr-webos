@@ -33,8 +33,9 @@ Both backends use the LG hardware H.264 decoder through NDL DirectMedia. Switch 
 ### Switch Frame Tap backend (beta)
 
 - Uses UDP 9951 discovery + TCP 9950 streaming
-- SFTR v2 parser (compatible with Switch Frame Tap v0.7.20 and older SFTR v2 releases)
-- accepts v0.7.20 controller-capability flags without dropping the stream (sending inputs is not implemented)
+- SFTR v2 parser with SFTI controller input (v0.7.20+) and SFTG diagnostic reports (v0.7.24+)
+- forwards the first SDL-recognized game controller when **Controls from the viewer** is enabled on the Switch
+- saves console diagnostic reports locally when requested with F2; report size is capped at 8 MiB
 - accepts the v0.7.16 crop flags; does not opt into client-side cropping (`SFTC`), so the Switch scales/crops for the viewer
 - reports upstream status messages (e.g., no game, keyboard open, unsupported game) on the waiting screen
 - H.264 IDR/P-frame recovery with fresh-keyframe requests (`SFTK`)
@@ -66,6 +67,7 @@ A Switch Lite can use Switch Frame Tap at 720p. 1080p support is implemented in 
 | OK | Connect |
 | Left | Return / cancel |
 | Left while streaming | Return to server selector |
+| F2 while streaming | Request a Switch Frame Tap diagnostic report (v0.7.24+) |
 
 The dedicated LG **Back** button may be intercepted by webOS and show the
 system close-app dialog, so the application uses **Left** as its in-app return
@@ -213,13 +215,13 @@ from v1.1.2 or older must uninstall the previous app and install v1.1.3 as
 a new entry; see the one-time migration instructions above. The immutable
 release and checksum protections introduced in v1.1.2 remain in effect.
 
-The v1.1.1 compatibility update accepts new SFTR v2 header flags used by
-Switch Frame Tap v0.7.20, and displays descriptive waiting-status messages.
-The TV client can now send SFTI controller messages when the Switch app's **Controls from the viewer** option (`viewer_input`) is enabled. It uses the first SDL-recognized game controller connected to the TV; no input is sent while the console capability flag is off.\n\nThe TV client remains a passive viewer when viewer controls are disabled: enable/disable viewer controls in\nthe Switch app if desired, but webOS does not currently transmit gamepad
-commands. Switch Frame Tap v0.7.20.1-beta1 adds console-side picture fixes
-and does not require a separate protocol change here.
+The SFTR v2 client supports SFTI controller input (Switch Frame Tap v0.7.20+)
+when **Controls from the viewer** is enabled in the Switch app. The first
+SDL-recognized game controller attached to the TV is forwarded to the Switch.
 
-
+Press **F2** while streaming to request the console diagnostic report (SFTG,
+Switch Frame Tap v0.7.24+). The report is saved locally in the TV app's
+preference data directory and is limited to 8 MiB. Nothing is uploaded.
 
 **SysDVR WebOS is a beta release** because Switch Frame Tap support is new and
 the upstream sysmodule is still evolving. SysDVR remains the mature/stable backend.
