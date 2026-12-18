@@ -107,6 +107,7 @@ static void *pacer_main(void *arg)
         }
 
         pacer_frame frame = p->queue[p->head];
+        p->queued_bytes -= frame.size;
         p->head = (p->head + 1u) % PACER_CAPACITY;
         --p->count;
         p->feeding = true;
