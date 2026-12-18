@@ -167,12 +167,13 @@ static void report_writer_reset(sft_report_writer *writer)
     writer->discarding = false;
 }
 
-static void report_writer_close_partial(sft_report_writer *writer)
+static void report_writer_close_partial(sft_report_writer *writer, const char *reason)
 {
     if (writer->file != NULL) {
         fclose(writer->file);
-        LOGF("[sft-report] connection ended; partial report left at %s (%llu bytes)\\n",
-             writer->path, (unsigned long long)writer->bytes);
+        LOGF("[sft-report] partial report closed (%s): %s (%llu bytes)\\n",
+             reason ? reason : "unknown", writer->path,
+             (unsigned long long)writer->bytes);
     }
     report_writer_reset(writer);
 }
@@ -192,8 +193,10 @@ static bool report_writer_open(sft_report_writer *writer)
     if (localtime_r(&now, &local) != NULL)
         (void)strftime(stamp, sizeof(stamp), "%Y%m%d-%H%M%S", &local);
 
+    static unsigned report_serial = 0;
+    unsigned serial = ++report_serial;
     int n = snprintf(writer->path, sizeof(writer->path),
-                     "%sswitch-frame-tap-report-%s.txt", directory, stamp);
+                     "%sswitch-frame-tap-report-%s-%u.txt", directory, stamp, serial);
     SDL_free(directory);
     if (n < 0 || (size_t)n >= sizeof(writer->path)) {
         LOGF("[sft-report] report path is too long\\n");
@@ -313,7 +316,7 @@ static void *sft_stream_thread(void *opaque)
             if (h.sequence == 0u &&
                 (report.file != NULL || report.discarding || report.bytes > 0u)) {
                 LOGF("[sft-report] new report started before previous report completed\\n");
-                report_writer_close_partial(&report);
+                report_writer_close_partial(&report, "a new report request replaced it");
             } else if (report.have_sequence && h.sequence != report.last_sequence + 1u) {
                 LOGF("[sft-report] chunk sequence discontinuity expected=%u got=%u\\n",
                      report.last_sequence + 1u, h.sequence);
@@ -501,7 +504,7 @@ static void *sft_stream_thread(void *opaque)
         }
     }
 
-    report_writer_close_partial(&report);
+    report_writer_close_partial(&report, "the stream ended");
     if (audio_open_attempted) sft_audio_close(&audio);
     if (player != NULL) ndl_media_destroy(player);
     free(payload);
