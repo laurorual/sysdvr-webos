@@ -29,6 +29,12 @@ typedef struct sft_audio {
     uint64_t queue_errors;
     uint64_t peak_queue_bytes;
     uint64_t last_offer_us;
+    uint64_t session_start_ms;
+    uint64_t last_dry_ms;
+    uint64_t last_cushion_change_ms;
+    uint64_t underruns;
+    uint64_t resync_drops;
+    unsigned cushion_ms;
 } sft_audio;
 
 /*
@@ -41,7 +47,8 @@ bool sft_audio_open(sft_audio *audio);
  * Queue one SFTR audio payload. The pump intentionally bounds latency:
  * - a single oversized packet keeps only its newest ~80 ms tail
  * - long arrival stalls clear already queued audio
- * - device queue growth beyond ~120 ms is flushed before adding fresh PCM
+ * - playback starts with a 40 ms cushion and adjusts cautiously after underruns
+ * - stale incoming PCM is dropped instead of flushing audio that is already queued
  */
 bool sft_audio_offer(
     sft_audio *audio,
