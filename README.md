@@ -67,7 +67,7 @@ A Switch Lite can use Switch Frame Tap at 720p. 1080p support is implemented in 
 | OK | Connect |
 | Left | Return / cancel |
 | Left while streaming | Return to server selector |
-| F2 while streaming | Request a Switch Frame Tap diagnostic report (v0.7.24+) |
+| F2 on a connected keyboard while streaming | Request a Switch Frame Tap diagnostic report (v0.7.24+) |
 
 The dedicated LG **Back** button may be intercepted by webOS and show the
 system close-app dialog, so the application uses **Left** as its in-app return
