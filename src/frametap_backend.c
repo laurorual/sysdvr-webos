@@ -1,6 +1,7 @@
 #include "sysdvr/stream_backend.h"
 #include "sft/audio.h"
 #include "sft/discovery.h"
+#include "sft/input.h"
 #include "sft/protocol.h"
 #include "sysdvr/log.h"
 #include "sysdvr/ndl_media.h"
@@ -45,6 +46,7 @@ typedef struct sft_worker {
     atomic_bool video_started;
     atomic_bool failed;
     atomic_bool finished;
+    atomic_bool input_enabled;
 
     uint64_t packets;
     uint64_t video_packets;
@@ -62,8 +64,30 @@ typedef struct sft_worker {
     uint64_t ndl_failures;
     uint64_t max_wall_gap_us;
     pthread_mutex_t status_lock;
+    pthread_mutex_t send_lock;
     char status_head[128];
 } sft_worker;
+
+static bool send_console_message(sft_worker *w, const void *data, size_t size, const char *what)
+{
+    pthread_mutex_lock(&w->send_lock);
+    ssize_t written = sysdvr_write_all(w->fd, data, size);
+    pthread_mutex_unlock(&w->send_lock);
+    if (written != (ssize_t)size) {
+        LOGF("[sft-input] %s send failed written=%zd expected=%zu\\n",
+             what ? what : "command", written, size);
+        return false;
+    }
+    return true;
+}
+
+static bool request_keyframe(sft_worker *w)
+{
+    static const char request[4] = {'S', 'F', 'T', 'K'};
+    if (!send_console_message(w, request, sizeof(request), "keyframe request")) return false;
+    LOGF("[sft-proto] requested fresh keyframe\\n");
+    return true;
+}
 
 static bool submit_video(
     sft_worker *w,
@@ -153,7 +177,7 @@ static void *sft_stream_thread(void *opaque)
     }
 
     atomic_store(&w->connected, true);
-    (void)sft_request_keyframe(w->fd);
+    (void)request_keyframe(w);
     last_key_request = monotonic_us();
     LOGF("[sft] TCP stream connected; waiting for first IDR/keyframe\n");
 
@@ -176,13 +200,12 @@ static void *sft_stream_thread(void *opaque)
 
         ++w->packets;
 
-        /* 0.7.20 adds INPUT=0x80 when viewer controls are enabled. It is
-         * informational, not a new packet type; accept it even though this
-         * version is video/audio-only and does not send SFTI commands. */
-        if (!sft_packet_is_audio(&h) || sft_packet_is_status(&h)) {
+        /* INPUT is a capability flag on video/status headers. */
+        {
             bool input_on = (h.raw_flags & SFT_FLAG_INPUT) != 0u;
+            atomic_store(&w->input_enabled, input_on);
             if (!input_flag_reported || input_on != last_input_on) {
-                LOGF("[sft-proto] console viewer-input=%s (control sending not implemented)\n",
+                LOGF("[sft-proto] console viewer-input=%s (SFTI sending is active when enabled by the console)\n",
                      input_on ? "enabled" : "disabled");
                 last_input_on = input_on;
                 input_flag_reported = true;
@@ -253,7 +276,7 @@ static void *sft_stream_thread(void *opaque)
                 }
                 waiting_key = !key;
                 if (waiting_key && now - last_key_request >= 250000ULL) {
-                    (void)sft_request_keyframe(w->fd);
+                    (void)request_keyframe(w);
                     last_key_request = now;
                 }
             }
@@ -266,7 +289,7 @@ static void *sft_stream_thread(void *opaque)
                  decoder_w, decoder_h, h.width, h.height, h.sequence, key ? 1 : 0);
             waiting_key = !key;
             if (!key && now - last_key_request >= 250000ULL) {
-                (void)sft_request_keyframe(w->fd);
+                (void)request_keyframe(w);
                 last_key_request = now;
             }
         }
@@ -274,7 +297,7 @@ static void *sft_stream_thread(void *opaque)
         if (waiting_key && !key) {
             ++w->skipped_until_key;
             if (now - last_key_request >= 1000000ULL) {
-                (void)sft_request_keyframe(w->fd);
+                (void)request_keyframe(w);
                 last_key_request = now;
             }
             continue;
@@ -426,8 +449,15 @@ session_result frametap_run_stream_session(
     atomic_init(&worker.video_started, false);
     atomic_init(&worker.failed, false);
     atomic_init(&worker.finished, false);
+    atomic_init(&worker.input_enabled, false);
     if (pthread_mutex_init(&worker.status_lock, NULL) != 0) {
         LOGF("[sft-session] failed to initialize status mutex\n");
+        close(fd);
+        return SESSION_RESULT_ERROR;
+    }
+    if (pthread_mutex_init(&worker.send_lock, NULL) != 0) {
+        LOGF("[sft-session] failed to initialize TCP send mutex\n");
+        pthread_mutex_destroy(&worker.status_lock);
         close(fd);
         return SESSION_RESULT_ERROR;
     }
@@ -437,10 +467,16 @@ session_result frametap_run_stream_session(
     pthread_t thread;
     if (pthread_create(&thread, NULL, sft_stream_thread, &worker) != 0) {
         LOGF("[sft-session] failed to create stream thread\n");
+        pthread_mutex_destroy(&worker.send_lock);
         pthread_mutex_destroy(&worker.status_lock);
         close(fd);
         return SESSION_RESULT_ERROR;
     }
+
+    sft_input input;
+    bool input_ready = sft_input_open(&input);
+    if (!input_ready)
+        LOGF("[sft-input] controller input unavailable; video will continue\n");
 
     bool user_back = false;
     bool ui_cleared = false;
@@ -451,6 +487,17 @@ session_result frametap_run_stream_session(
         if (!sdl_shell_poll(shell, &action)) {
             if (global_stop) *global_stop = 1;
             break;
+        }
+
+        if (input_ready) {
+            uint8_t message[SFT_INPUT_MESSAGE_SIZE];
+            bool send = false;
+            sft_input_poll(&input, atomic_load(&worker.input_enabled),
+                           monotonic_us(), message, &send);
+            if (send && !send_console_message(&worker, message, sizeof(message), "SFTI")) {
+                atomic_store(&worker.failed, true);
+                break;
+            }
         }
 
         if (action_is_backish(action)) {
@@ -478,10 +525,19 @@ session_result frametap_run_stream_session(
         SDL_Delay(10);
     }
 
+    if (input_ready) {
+        uint8_t message[SFT_INPUT_MESSAGE_SIZE];
+        bool send = false;
+        sft_input_poll(&input, false, monotonic_us(), message, &send);
+        if (send) (void)send_console_message(&worker, message, sizeof(message), "SFTI release");
+        sft_input_close(&input);
+    }
+
     atomic_store(&worker.running, false);
     shutdown(fd, SHUT_RDWR);
     pthread_join(thread, NULL);
     close(fd);
+    pthread_mutex_destroy(&worker.send_lock);
     pthread_mutex_destroy(&worker.status_lock);
 
     if (user_back) return SESSION_RESULT_USER_BACK;
