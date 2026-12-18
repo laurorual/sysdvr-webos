@@ -146,7 +146,20 @@ int main(void)
     h = hdr(0, 0, 0, 16);
     assert_case(!sft_header_is_keepalive(&h), "flagless header with payload is not a keepalive");
 
-    h = hdr(SFT_FLAG_VIDEO | 0x100u, 1280, 720, 2000);
+    h = hdr(SFT_FLAG_AUDIO | SFT_FLAG_REPORT, 0, 0, 16384);
+    assert_case(sft_packet_is_report(&h), "diagnostic report packet recognised");
+    assert_case(!sft_packet_is_audio(&h), "report packet is not played as audio");
+    assert_case(sft_validate_header(&h) == 0, "diagnostic report chunk accepted");
+
+    h = hdr(SFT_FLAG_AUDIO | SFT_FLAG_REPORT, 0, 1, 16384);
+    assert_case(sft_validate_header(&h) == 0, "final diagnostic report chunk accepted");
+
+    h = hdr(SFT_FLAG_AUDIO | SFT_FLAG_REPORT, 48000, 2, 32);
+    assert_case(sft_validate_header(&h) != 0, "report dimensions must be zero");
+    h = hdr(SFT_FLAG_AUDIO | SFT_FLAG_REPORT, 0, 0, 16385);
+    assert_case(sft_validate_header(&h) != 0, "report chunk size limit");
+
+    h = hdr(SFT_FLAG_VIDEO | 0x200u, 1280, 720, 2000);
     assert_case(sft_validate_header(&h) != 0, "unknown future flag rejected");
 
     h = hdr(SFT_FLAG_VIDEO | SFT_FLAG_INPUT, 1920, 1080, 3000);
