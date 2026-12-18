@@ -3,21 +3,11 @@ name: Build and publish SysDVR WebOS beta
 on:
   push:
     branches: [main]
-    # Only rebuild when the application or release definition changes.
-    # repo.json, documentation and the standalone log collector must NOT
-    # silently overwrite a previously published version.
+    # Publish only on an explicit version/release-notes change.
+    # Feature-only merges must not try to republish the current version.
     paths:
       - VERSION
-      - CMakeLists.txt
-      - 'src/**'
-      - 'include/**'
-      - 'webos/**'
-      - scripts/build-webos.sh
-      - scripts/gen-webosbrew-manifest.py
-      - '.github/workflows/release.yml'
       - 'RELEASE_NOTES_v*.md'
-      - tools/net_test.c
-      - tools/sft_protocol_test.c
   workflow_dispatch:
 
 permissions:

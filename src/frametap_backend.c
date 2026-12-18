@@ -1,6 +1,7 @@
 #include "sysdvr/stream_backend.h"
 #include "sft/audio.h"
 #include "sft/discovery.h"
+#include "sft/pacer.h"
 #include "sft/protocol.h"
 #include "sysdvr/log.h"
 #include "sysdvr/ndl_media.h"
@@ -58,8 +59,8 @@ typedef struct sft_worker {
     uint64_t skipped_until_key;
     uint64_t video_age_sum_us;
     uint64_t video_age_max_us;
-    uint64_t ndl_retries;
-    uint64_t ndl_failures;
+    atomic_uint_fast64_t ndl_retries;
+    atomic_uint_fast64_t ndl_failures;
     uint64_t max_wall_gap_us;
     pthread_mutex_t status_lock;
     char status_head[128];
@@ -76,11 +77,11 @@ static bool submit_video(
     while (atomic_load(&w->running)) {
         ndl_feed_result result = ndl_media_feed_video(player, payload, size, pts_us);
         if (result == NDL_FEED_OK) {
-            w->ndl_retries += (uint64_t)retries;
+            atomic_fetch_add_explicit(&w->ndl_retries, (uint_fast64_t)retries, memory_order_relaxed);
             return true;
         }
         if (result == NDL_FEED_ERROR || retries >= SFT_FEED_MAX_RETRIES) {
-            ++w->ndl_failures;
+            atomic_fetch_add_explicit(&w->ndl_failures, 1, memory_order_relaxed);
             LOGF("[sft-video] NDL rejected frame pts=%.3fs size=%zu retries=%d\n",
                  (double)pts_us / 1000000.0, size, retries);
             return false;
@@ -89,6 +90,21 @@ static bool submit_video(
         sleep_ns(SFT_FEED_RETRY_NS);
     }
     return false;
+}
+
+typedef struct sft_feed_ctx {
+    sft_worker *worker;
+    ndl_media *player;
+    uint64_t timeline_base_us;
+} sft_feed_ctx;
+
+static bool pacer_feed(void *arg, const uint8_t *data, size_t size, uint64_t pts_us)
+{
+    sft_feed_ctx *c = arg;
+    if (!submit_video(c->worker, c->player, data, size, pts_us)) return false;
+    if (!atomic_exchange(&c->worker->video_started, true))
+        LOGF("[sft-video] first frame accepted by NDL\n");
+    return true;
 }
 
 static void log_status_packet(sft_worker *w, const uint8_t *payload, size_t size)
@@ -138,6 +154,9 @@ static void *sft_stream_thread(void *opaque)
     uint32_t last_sequence = 0;
     uint64_t timeline_wall_base = 0;
     uint64_t last_video_wall = 0;
+    sft_feed_ctx feed_ctx = { .worker = w };
+    sft_pacer *pacer = sft_pacer_create(pacer_feed, &feed_ctx);
+    if (pacer == NULL) LOGF("[pacer] could not start; feeding frames on arrival\n");
     uint64_t last_key_request = 0;
     uint64_t last_stats_wall = monotonic_us();
     uint64_t last_stats_bytes = 0;
@@ -147,6 +166,7 @@ static void *sft_stream_thread(void *opaque)
 
     if (payload == NULL) {
         LOGF("[sft] payload allocation failed\n");
+        sft_pacer_destroy(pacer);
         atomic_store(&w->failed, true);
         atomic_store(&w->finished, true);
         return NULL;
@@ -245,6 +265,7 @@ static void *sft_stream_thread(void *opaque)
                 ++w->sequence_gaps;
                 if (h.sequence == 0u && key) {
                     ++w->source_restarts;
+                    if (audio.ready) sft_audio_reset(&audio, "console source restart");
                     LOGF("[diag] sft source restart expected=%u got=0 key=1 restarts=%llu\n",
                          expected, (unsigned long long)w->source_restarts);
                 } else {
@@ -281,6 +302,7 @@ static void *sft_stream_thread(void *opaque)
         }
 
         if (player == NULL || h.width != decoder_w || h.height != decoder_h) {
+            sft_pacer_flush(pacer);
             if (player != NULL) {
                 ndl_media_destroy(player);
                 player = NULL;
@@ -299,7 +321,10 @@ static void *sft_stream_thread(void *opaque)
 
             decoder_w = h.width;
             decoder_h = h.height;
-            timeline_wall_base = now;
+            timeline_wall_base = now >= h.console_age_us
+                ? now - (uint64_t)h.console_age_us : now;
+            feed_ctx.player = player;
+            feed_ctx.timeline_base_us = timeline_wall_base;
             LOGF("[sft-video] NDL ready encoded=%ux%u display=%dx%d seq=%u\n",
                  decoder_w, decoder_h, w->display_w, w->display_h, h.sequence);
 
@@ -312,17 +337,20 @@ static void *sft_stream_thread(void *opaque)
         }
 
         waiting_key = false;
-        uint64_t pts_us = now >= timeline_wall_base ? now - timeline_wall_base : 0;
+        uint64_t presentation_us = now >= h.console_age_us
+            ? now - (uint64_t)h.console_age_us : now;
+        uint64_t pts_us = presentation_us >= timeline_wall_base
+            ? presentation_us - timeline_wall_base : 0;
 
-        if (!submit_video(w, player, payload, size, pts_us)) {
+        bool fed = pacer
+            ? sft_pacer_push(pacer, payload, size, now, h.console_age_us, pts_us)
+            : submit_video(w, player, payload, size, pts_us);
+        if (!fed) {
             atomic_store(&w->failed, true);
             break;
         }
-
-        if (!atomic_exchange(&w->video_started, true)) {
-            LOGF("[sft-video] first frame submitted seq=%u key=%d size=%zu console_age=%.1fms\n",
-                 h.sequence, key ? 1 : 0, size, (double)h.console_age_us / 1000.0);
-        }
+        if (!pacer && !atomic_exchange(&w->video_started, true))
+            LOGF("[sft-video] first frame accepted by NDL\n");
 
         if (now - last_stats_wall >= 2000000ULL) {
             uint64_t total_bytes = w->video_bytes + w->audio_bytes;
@@ -347,14 +375,16 @@ static void *sft_stream_thread(void *opaque)
                  (double)w->video_age_max_us / 1000.0,
                  decoder_w, decoder_h,
                  sft_audio_queued_ms(&audio),
-                 (unsigned long long)w->ndl_retries);
+                 (unsigned long long)atomic_load_explicit(&w->ndl_retries, memory_order_relaxed));
             sysdvr_log_transport_metrics(w->fd, "periodic");
+            sft_pacer_log_stats(pacer);
             last_stats_wall = now;
             last_stats_bytes = total_bytes;
         }
     }
 
     if (audio_open_attempted) sft_audio_close(&audio);
+    sft_pacer_destroy(pacer);
     if (player != NULL) ndl_media_destroy(player);
     free(payload);
 
@@ -371,8 +401,8 @@ static void *sft_stream_thread(void *opaque)
          (unsigned long long)w->sequence_gaps,
          (unsigned long long)w->source_restarts,
          (unsigned long long)w->skipped_until_key,
-         (unsigned long long)w->ndl_retries,
-         (unsigned long long)w->ndl_failures,
+         (unsigned long long)atomic_load_explicit(&w->ndl_retries, memory_order_relaxed),
+         (unsigned long long)atomic_load_explicit(&w->ndl_failures, memory_order_relaxed),
          (double)w->max_wall_gap_us / 1000.0,
          w->video_packets ? (double)w->video_age_sum_us / (double)w->video_packets / 1000.0 : 0.0,
          (double)w->video_age_max_us / 1000.0);
@@ -426,6 +456,8 @@ session_result frametap_run_stream_session(
     atomic_init(&worker.video_started, false);
     atomic_init(&worker.failed, false);
     atomic_init(&worker.finished, false);
+    atomic_init(&worker.ndl_retries, 0);
+    atomic_init(&worker.ndl_failures, 0);
     if (pthread_mutex_init(&worker.status_lock, NULL) != 0) {
         LOGF("[sft-session] failed to initialize status mutex\n");
         close(fd);
