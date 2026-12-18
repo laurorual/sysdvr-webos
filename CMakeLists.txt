@@ -120,6 +120,7 @@ if(SYSDVR_BUILD_WEBOS)
         src/sft_audio.c
         src/sft_discovery.c
         src/sft_protocol.c
+        src/sft_input.c
         src/ndl_media.c
         src/sdl_shell.c
         src/ui.c
