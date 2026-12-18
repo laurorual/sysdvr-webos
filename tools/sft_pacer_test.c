@@ -83,7 +83,17 @@ int main(void)
     sft_pacer_destroy(p);
     sink f={.in_order=1,.fail_at=2};p=sft_pacer_create(feed,&f);
     check(p!=NULL,"failure pacer created");if(!p)return 1;
-    push_jittered(p,0,5,now_us(),16667);sleep_ms(150);
+    uint64_t failure_base=now_us();
+    for(unsigned i=0;i<3;++i){
+        unsigned id=i;
+        uint64_t arrival=now_us();
+        uint64_t presentation=failure_base+(uint64_t)i*16667u;
+        uint64_t age=arrival>presentation?arrival-presentation:0;
+        check(sft_pacer_push(p,(const uint8_t*)&id,sizeof(id),arrival,(uint32_t)age,
+                             (uint64_t)i*16667u),"failure-test frame queued");
+    }
+    sleep_ms(200);
+    check(f.count==3 && f.last==2u,"failing frame reached feed callback");
     check(sft_pacer_failed(p),"feed failure propagated");
     unsigned id=99;
     check(!sft_pacer_push(p,(const uint8_t*)&id,sizeof(id),now_us(),0,0),"push refused after failure");
