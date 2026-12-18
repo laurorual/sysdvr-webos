@@ -215,8 +215,7 @@ release and checksum protections introduced in v1.1.2 remain in effect.
 
 The v1.1.1 compatibility update accepts new SFTR v2 header flags used by
 Switch Frame Tap v0.7.20, and displays descriptive waiting-status messages.
-The TV client remains a passive viewer: enable/disable viewer controls in
-the Switch app if desired, but webOS does not currently transmit gamepad
+The TV client can now send SFTI controller messages when the Switch app's **Controls from the viewer** option (`viewer_input`) is enabled. It uses the first SDL-recognized game controller connected to the TV; no input is sent while the console capability flag is off.\n\nThe TV client remains a passive viewer when viewer controls are disabled: enable/disable viewer controls in\nthe Switch app if desired, but webOS does not currently transmit gamepad
 commands. Switch Frame Tap v0.7.20.1-beta1 adds console-side picture fixes
 and does not require a separate protocol change here.
 
