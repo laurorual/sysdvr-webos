@@ -14,7 +14,8 @@ typedef enum sdl_shell_action {
     SDL_SHELL_ACTION_LEFT,
     SDL_SHELL_ACTION_RIGHT,
     SDL_SHELL_ACTION_OK,
-    SDL_SHELL_ACTION_BACK
+    SDL_SHELL_ACTION_BACK,
+    SDL_SHELL_ACTION_REPORT
 } sdl_shell_action;
 
 typedef struct sdl_shell {
