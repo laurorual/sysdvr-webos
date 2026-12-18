@@ -26,6 +26,10 @@ extern "C" {
 #define SFT_FLAG_CROP_MID  0x40u
 /* v0.7.20: console advertises whether remote controller input (SFTI) is enabled. */
 #define SFT_FLAG_INPUT     0x80u
+/* v0.7.24: diagnostic log chunks returned after SFTG. */
+#define SFT_FLAG_REPORT    0x100u
+#define SFT_MAX_REPORT_CHUNK 16384u
+#define SFT_MAX_REPORT_TOTAL (8u * 1024u * 1024u)
 
 #define SFT_INPUT_MESSAGE_SIZE 32u
 #define SFT_INPUT_PAD_ON 1u
@@ -85,6 +89,7 @@ int sft_read_packet(
 bool sft_packet_is_video(const sft_packet_header *header);
 bool sft_packet_is_audio(const sft_packet_header *header);
 bool sft_packet_is_status(const sft_packet_header *header);
+bool sft_packet_is_report(const sft_packet_header *header);
 bool sft_packet_is_key(const sft_packet_header *header, const uint8_t *payload, size_t size);
 
 /* Encode one 32-byte little-endian SFTI controller state message. */

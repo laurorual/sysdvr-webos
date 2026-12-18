@@ -108,6 +108,9 @@ static sdl_shell_action action_from_key(SDL_Scancode scancode)
         case SDL_SCANCODE_AC_BACK:
             return SDL_SHELL_ACTION_BACK;
 
+        case SDL_SCANCODE_F2:
+            return SDL_SHELL_ACTION_REPORT;
+
         default:
             return SDL_SHELL_ACTION_NONE;
     }
