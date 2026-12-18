@@ -190,7 +190,8 @@ bool sft_pacer_push(sft_pacer *p, const uint8_t *data, size_t size, uint64_t arr
      * and the pacer follows the console within a second when a game dips. */
     if (p->arrival_count == PACER_RATE_WINDOW) {
         uint64_t oldest = p->arrivals[p->arrival_next];
-        double interval = (double)(arrival_us - oldest) / (double)(PACER_RATE_WINDOW - 1u);
+        /* The 64 stored arrivals plus this arrival span 64 intervals. */
+        double interval = (double)(arrival_us - oldest) / (double)PACER_RATE_WINDOW;
         if (interval < PACER_MIN_INTERVAL_US) interval = PACER_MIN_INTERVAL_US;
         if (interval > PACER_MAX_INTERVAL_US) interval = PACER_MAX_INTERVAL_US;
         p->interval_us = interval;
