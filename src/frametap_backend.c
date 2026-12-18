@@ -265,6 +265,7 @@ static void *sft_stream_thread(void *opaque)
                 ++w->sequence_gaps;
                 if (h.sequence == 0u && key) {
                     ++w->source_restarts;
+                    if (audio.ready) sft_audio_reset(&audio, "console source restart");
                     LOGF("[diag] sft source restart expected=%u got=0 key=1 restarts=%llu\n",
                          expected, (unsigned long long)w->source_restarts);
                 } else {
