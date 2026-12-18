@@ -70,7 +70,7 @@ bool sft_audio_open(sft_audio *a)
     a->ready = true;
     a->started = false;
     a->cushion_ms = SFT_AUDIO_CUSHION_MIN_MS;
-    a->session_start_ms = SDL_GetTicks64();
+    a->session_start_ms = 0;
     SDL_PauseAudioDevice(a->device, 1);
 
     LOGF("[sft-audio] output ready driver=%s device=%u freq=%d channels=%u samples=%u "
@@ -137,7 +137,7 @@ bool sft_audio_offer(
              bytes_to_ms(size), bytes_to_ms(keep), bytes_to_ms(drop));
     }
 
-    const uint64_t now_ms = SDL_GetTicks64();
+    const uint64_t now_ms = received_us / 1000ULL;
     if (a->session_start_ms == 0) a->session_start_ms = now_ms;
     const uint64_t session_ms = now_ms >= a->session_start_ms
         ? now_ms - a->session_start_ms : 0;
@@ -220,19 +220,21 @@ bool sft_audio_offer(
     if (!a->started && queued >= cushion_bytes) {
         SDL_PauseAudioDevice(a->device, 0);
         a->started = true;
-        LOGF("[sft-audio] playback started with %.1fms queued (cushion=%ums)\\n",
+        LOGF("[sft-audio] playback started with %.1fms queued (cushion=%ums)\n",
              bytes_to_ms(queued), a->cushion_ms);
     }
 
     if (a->packets == 1 || (a->packets % 300u) == 0u) {
         LOGF("[sft-audio] packets=%llu input=%.2fMiB queue=%.1fms peak=%.1fms "
-             "dropped=%.1fms resets=%llu errors=%llu\n",
+             "dropped=%.1fms resets=%llu underruns=%llu stale_drops=%llu errors=%llu\n",
              (unsigned long long)a->packets,
              (double)a->input_bytes / (1024.0 * 1024.0),
              bytes_to_ms(queued),
              bytes_to_ms(a->peak_queue_bytes),
              bytes_to_ms(a->dropped_bytes),
              (unsigned long long)a->queue_resets,
+             (unsigned long long)a->underruns,
+             (unsigned long long)a->resync_drops,
              (unsigned long long)a->queue_errors);
     }
 
