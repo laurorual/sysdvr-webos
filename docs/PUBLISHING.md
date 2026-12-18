@@ -11,10 +11,13 @@ bytes invalidates the checksum users previously received.
 1. Bump the same version in `VERSION`, `CMakeLists.txt` and
    `webos/appinfo.json`. For a packaging-only fix, increment the patch version.
 2. Add `RELEASE_NOTES_vX.Y.Z.md` with the changelog.
-3. Push to `main`. Source changes automatically trigger the release workflow.
-4. The workflow rejects an already-published tag, executes host protocol
-   tests, builds the ARM IPK, and creates the Homebrew manifest from **that
-   exact file**.
+3. Push the version bump and release notes to `main`. The release workflow
+   triggers only when `VERSION` or `RELEASE_NOTES_v*.md` changes; ordinary
+   source, README and documentation commits do **not** republish the current
+   version.
+4. The workflow rejects an already-published tag, executes host protocol and
+   pacing tests, cross-builds the ARM webOS client, creates the IPK, and
+   generates the Homebrew manifest from **that exact file**.
 5. It publishes the new GitHub release **without using `--clobber`**.
    It checks the published GitHub asset SHA-256 against the locally built
    package before committing the generated manifest to `main`.
@@ -24,7 +27,8 @@ bytes invalidates the checksum users previously received.
    is used; use `beta` in the release title/notes instead.
 7. If a release build fails before publication, fix the build and re-run it.
    If a version was already published, **bump the version** instead of
-   overwriting its assets.
+   overwriting its assets. For a hotfix after v1.2.0, publish v1.2.1 rather
+   than replacing v1.2.0.
 
 The app does not require root; it was developed and tested using webOS
 Developer Mode.
