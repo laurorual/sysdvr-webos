@@ -347,12 +347,12 @@ static void *sft_stream_thread(void *opaque)
             continue;
         }
 
-        /* INPUT is a capability flag on video/status headers. */
-        {
+        /* INPUT is advertised on video/status headers, not regular PCM packets. */
+        if (!sft_packet_is_audio(&h) || sft_packet_is_status(&h)) {
             bool input_on = (h.raw_flags & SFT_FLAG_INPUT) != 0u;
             atomic_store(&w->input_enabled, input_on);
             if (!input_flag_reported || input_on != last_input_on) {
-                LOGF("[sft-proto] console viewer-input=%s (SFTI sending is active when enabled by the console)\n",
+                LOGF("[sft-proto] console viewer-input=%s (SFTI sending is active when enabled by the console)\\n",
                      input_on ? "enabled" : "disabled");
                 last_input_on = input_on;
                 input_flag_reported = true;
