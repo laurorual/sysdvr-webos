@@ -51,11 +51,17 @@ bool sft_packet_is_status(const sft_packet_header *h)
     return h != NULL && (h->flags & SFT_FLAG_STATUS) != 0u;
 }
 
+bool sft_packet_is_report(const sft_packet_header *h)
+{
+    return h != NULL &&
+           h->flags == (SFT_FLAG_AUDIO | SFT_FLAG_REPORT);
+}
+
 bool sft_packet_is_audio(const sft_packet_header *h)
 {
     return h != NULL &&
            (h->flags & SFT_FLAG_AUDIO) != 0u &&
-           (h->flags & SFT_FLAG_STATUS) == 0u;
+           (h->flags & (SFT_FLAG_STATUS | SFT_FLAG_REPORT)) == 0u;
 }
 
 bool sft_packet_is_video(const sft_packet_header *h)
@@ -76,7 +82,14 @@ int sft_validate_header(const sft_packet_header *h)
     if (h == NULL) return -1;
     if (h->magic != SFT_MAGIC || h->version != SFT_PROTOCOL_VERSION) return -1;
     if ((h->flags & ~(SFT_FLAG_VIDEO | SFT_FLAG_KEY | SFT_FLAG_AUDIO | SFT_FLAG_STATUS |
-                       SFT_FLAG_CROP | SFT_FLAG_CROP_MID)) != 0u) return -1;
+                       SFT_FLAG_CROP | SFT_FLAG_CROP_MID | SFT_FLAG_REPORT)) != 0u) return -1;
+
+    if (sft_packet_is_report(h)) {
+        if (h->width != 0u || h->height > 1u || h->console_age_us != 0u ||
+            h->block_height_log2 != 0u || h->length == 0u ||
+            h->length > SFT_MAX_REPORT_CHUNK) return -1;
+        return 0;
+    }
 
     if (sft_packet_is_status(h)) {
         if (h->flags != (SFT_FLAG_AUDIO | SFT_FLAG_STATUS) ||
