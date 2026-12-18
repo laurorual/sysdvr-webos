@@ -74,8 +74,48 @@ static void read_packet_skips_keepalive(void)
     close(fds[1]);
 }
 
+
+static unsigned int get32(const unsigned char *p)
+{
+    return (unsigned int)p[0] |
+           ((unsigned int)p[1] << 8) |
+           ((unsigned int)p[2] << 16) |
+           ((unsigned int)p[3] << 24);
+}
+
+static unsigned long long get64(const unsigned char *p)
+{
+    unsigned long long value = 0;
+    for (unsigned i = 0; i < 8; ++i)
+        value |= (unsigned long long)p[i] << (8u * i);
+    return value;
+}
+
+static void test_input_encoding(void)
+{
+    unsigned char message[SFT_INPUT_MESSAGE_SIZE];
+    sft_encode_input_message(message, true, UINT64_MAX, -40000, 40000, -123, 456);
+
+    assert_case(memcmp(message, "SFTI", 4) == 0, "SFTI magic");
+    assert_case(get32(message + 4) == SFT_INPUT_PAD_ON, "SFTI connected flag");
+    assert_case(get64(message + 8) == SFT_INPUT_BUTTON_MASK, "SFTI button mask");
+    assert_case(get32(message + 16) == (unsigned int)(int)-32767, "SFTI left X clamp");
+    assert_case(get32(message + 20) == 32767u, "SFTI left Y clamp");
+    assert_case(get32(message + 24) == (unsigned int)(int)-123, "SFTI right X");
+    assert_case(get32(message + 28) == 456u, "SFTI right Y");
+
+    sft_encode_input_message(message, false, UINT64_MAX, 32767, 32767, 32767, 32767);
+    assert_case(memcmp(message, "SFTI", 4) == 0, "SFTI release magic");
+    assert_case(get32(message + 4) == 0u && get64(message + 8) == 0u,
+                "SFTI release clears connection and buttons");
+    assert_case(get32(message + 16) == 0u && get32(message + 20) == 0u &&
+                get32(message + 24) == 0u && get32(message + 28) == 0u,
+                "SFTI release clears sticks");
+}
+
 int main(void)
 {
+    test_input_encoding();
     sft_packet_header h;
     h = hdr(SFT_FLAG_VIDEO | SFT_FLAG_KEY, 1280, 720, 2000);
     assert_case(sft_validate_header(&h) == 0 && sft_packet_is_video(&h), "legacy IDR");
