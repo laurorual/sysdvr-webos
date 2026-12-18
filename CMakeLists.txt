@@ -39,6 +39,10 @@ if(SYSDVR_BUILD_HOST_TEST)
     target_link_libraries(sft-protocol-test PRIVATE sysdvr_core rt)
     target_compile_definitions(sft-protocol-test PRIVATE _POSIX_C_SOURCE=200809L)
     add_test(NAME sftr-v2-compat COMMAND sft-protocol-test)
+    add_executable(sft-pacer-test tools/sft_pacer_test.c src/sft_pacer.c)
+    target_link_libraries(sft-pacer-test PRIVATE sysdvr_core pthread)
+    target_compile_definitions(sft-pacer-test PRIVATE _POSIX_C_SOURCE=200809L)
+    add_test(NAME frametap-pacer COMMAND sft-pacer-test)
 endif()
 
 if(SYSDVR_BUILD_WEBOS)
@@ -120,6 +124,7 @@ if(SYSDVR_BUILD_WEBOS)
         src/sft_audio.c
         src/sft_discovery.c
         src/sft_protocol.c
+        src/sft_pacer.c
         src/ndl_media.c
         src/sdl_shell.c
         src/ui.c
