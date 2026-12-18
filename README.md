@@ -7,7 +7,7 @@ The app now supports two streaming backends:
 - **SysDVR** in TCP Bridge mode (720p30 H.264 + PCM audio)
 - **Switch Frame Tap** in Network mode (H.264 + PCM audio, up to 720p60/1080p60 depending on the console/game)
 
-Both backends use the LG hardware H.264 decoder through NDL DirectMedia. Switch Frame Tap audio uses a bounded low-latency SDL queue so stale PCM is discarded after stalls instead of drifting behind the video.
+Both backends use the LG hardware H.264 decoder through NDL DirectMedia. Switch Frame Tap video is paced from the console's presentation timestamps, while its SDL audio queue adapts to underruns and drops stale PCM after transport stalls.
 
 > This is an unofficial community project and is not affiliated with Nintendo,
 > LG, SysDVR, or Switch Frame Tap.
@@ -17,6 +17,8 @@ Both backends use the LG hardware H.264 decoder through NDL DirectMedia. Switch 
 - H.264 hardware-decoded video through NDL DirectMedia
 - PCM stereo audio at 48 kHz
 - automatic LAN discovery for both SysDVR and Switch Frame Tap
+- optional Switch Frame Tap gamepad forwarding to the console
+- local Switch Frame Tap diagnostic-report capture
 - unified console/server-selection UI
 - automatic reconnect after sleep, server restart, or transient transport failure
 - multiple-console discovery
@@ -33,14 +35,16 @@ Both backends use the LG hardware H.264 decoder through NDL DirectMedia. Switch 
 ### Switch Frame Tap backend (beta)
 
 - Uses UDP 9951 discovery + TCP 9950 streaming
-- SFTR v2 parser (compatible with Switch Frame Tap v0.7.20 and older SFTR v2 releases)
-- accepts v0.7.20 controller-capability flags without dropping the stream (sending inputs is not implemented)
+- SFTR v2 support, including Switch Frame Tap v0.7.20+ controller capability and v0.7.24+ diagnostic reports
+- console-timestamp video pacing with a bounded frame queue and adaptive latency target
+- adaptive SDL PCM S16LE stereo 48 kHz queue to reduce underruns without allowing stale audio to accumulate
+- optional SFTI controller forwarding when **Controls from the viewer** (`viewer_input = 1`) is enabled on the Switch
+- forwards the first SDL-recognized game controller; configurable mappings and multi-controller selection are not included yet
+- SFTG diagnostic reports can be requested with F2 on an external keyboard and are saved locally on the TV (8 MiB maximum; never uploaded)
 - accepts the v0.7.16 crop flags; does not opt into client-side cropping (`SFTC`), so the Switch scales/crops for the viewer
 - reports upstream status messages (e.g., no game, keyboard open, unsupported game) on the waiting screen
 - H.264 IDR/P-frame recovery with fresh-keyframe requests (`SFTK`)
 - dynamic 720p/1080p decoder reconfiguration
-- PCM S16LE stereo 48 kHz through SDL audio
-- bounded audio latency after transport stalls
 - transport diagnostics for slow payloads, receive-queue depth and TCP state
 - bounded TCP connect timeout so failed reconnect attempts do not hang for many seconds
 
@@ -69,7 +73,7 @@ A Switch Lite can use Switch Frame Tap at 720p. 1080p support is implemented in 
 
 The dedicated LG **Back** button may be intercepted by webOS and show the
 system close-app dialog, so the application uses **Left** as its in-app return
-action.
+action. F2 is not available on the standard LG remote, so requesting a diagnostic report requires a connected external keyboard.
 
 ## Discovery and server selection
 
@@ -207,23 +211,17 @@ log file, replaced on each launch, with a capture limit of **60 minutes or
 
 ## Release status
 
-**v1.1.3 beta** introduces the publisher-specific package ID
-`io.github.laurorual.sysdvrwebos.client` for the webOSbrew catalog. Homebrew Channel users upgrading
-from v1.1.2 or older must uninstall the previous app and install v1.1.3 as
-a new entry; see the one-time migration instructions above. The immutable
-release and checksum protections introduced in v1.1.2 remain in effect.
+**v1.2.0 beta** combines console-timestamp Frame Tap video pacing, adaptive audio buffering, optional SFTI gamepad forwarding, and local SFTG diagnostic reports. The SysDVR streaming backend remains unchanged.
 
-The v1.1.1 compatibility update accepts new SFTR v2 header flags used by
-Switch Frame Tap v0.7.20, and displays descriptive waiting-status messages.
-The TV client remains a passive viewer: enable/disable viewer controls in
-the Switch app if desired, but webOS does not currently transmit gamepad
-commands. Switch Frame Tap v0.7.20.1-beta1 adds console-side picture fixes
-and does not require a separate protocol change here.
+For Frame Tap controller input, use Switch Frame Tap v0.7.20 or newer and enable **Controls from the viewer** (`viewer_input = 1`) on the console. The TV forwards the first SDL-recognized game controller; custom mappings and selecting among multiple controllers are not available yet.
 
+Diagnostic reports require Switch Frame Tap v0.7.24 or newer. Press **F2** while streaming with an external keyboard. The report is saved locally in the app's preference-data directory, with its path shown in the app log. Reports are capped at 8 MiB and are not uploaded.
 
+The v1.2.0 build has passed host protocol/pacing tests and the webOS ARM cross-build. It has **not** yet had end-to-end validation with a physical Switch and LG TV; the first hardware pass is intentionally deferred until a Switch is available. Audio/video synchronization, controller mapping and the SFTG report round-trip should therefore be checked on real hardware before treating the new Frame Tap features as fully validated.
 
-**SysDVR WebOS is a beta release** because Switch Frame Tap support is new and
-the upstream sysmodule is still evolving. SysDVR remains the mature/stable backend.
+Homebrew Channel upgrades from v1.1.3 to v1.2.0 are in-place. The one-time uninstall/reinstall remains necessary only for installations from v1.1.2 or older, due to the package-ID migration introduced in v1.1.3.
+
+**SysDVR WebOS remains a beta release** because Switch Frame Tap support and its upstream sysmodule are still evolving. SysDVR remains the mature/stable backend.
 
 ## Credits
 
