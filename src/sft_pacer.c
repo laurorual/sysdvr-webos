@@ -143,6 +143,10 @@ static void *pacer_main(void *arg)
             p->last_feed_us=feed_end;
             ++p->stats.frames;
         }else{
+            LOGF("[pacer] feed callback failed size=%zu pts=%llu presentation=%llu due=%llu\\n",
+                 frame.size, (unsigned long long)frame.pts_us,
+                 (unsigned long long)frame.presentation_us,
+                 (unsigned long long)frame.due_us);
             atomic_store(&p->failed,true);
             while(p->count>0){
                 free(p->queue[p->head].data);
