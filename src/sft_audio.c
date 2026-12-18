@@ -100,12 +100,17 @@ void sft_audio_reset(sft_audio *a, const char *reason)
     a->started = false;
     a->queued_bytes = 0;
     a->last_offer_us = 0;
+    a->session_start_ms = 0;
+    a->last_dry_ms = 0;
+    a->last_cushion_change_ms = 0;
+    a->cushion_ms = SFT_AUDIO_CUSHION_MIN_MS;
     ++a->queue_resets;
 
-    LOGF("[sft-audio] queue reset reason=%s discarded=%.1fms resets=%llu\n",
+    LOGF("[sft-audio] queue reset reason=%s discarded=%.1fms resets=%llu cushion=%ums\n",
          reason ? reason : "?",
          bytes_to_ms(queued),
-         (unsigned long long)a->queue_resets);
+         (unsigned long long)a->queue_resets,
+         a->cushion_ms);
 }
 
 bool sft_audio_offer(
