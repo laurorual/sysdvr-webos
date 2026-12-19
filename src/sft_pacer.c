@@ -128,16 +128,12 @@ static void *pacer_main(void *arg)
         pthread_cond_broadcast(&p->changed);
         pthread_mutex_unlock(&p->lock);
 
-        uint64_t feed_start=monotonic_us();
         bool ok=!atomic_load(&p->failed)&&p->feed(p->ctx,frame.data,frame.size,frame.pts_us);
         uint64_t feed_end=monotonic_us();
         free(frame.data);
 
         pthread_mutex_lock(&p->lock);
         if(ok){
-            uint64_t latency=feed_start>=frame.presentation_us
-                ?feed_start-frame.presentation_us:PACER_MIN_LATENCY_US;
-            remember_latency_locked(p,latency);
             if(p->last_feed_us&&feed_end>=p->last_feed_us)
                 stats_add_interval(&p->stats,feed_end-p->last_feed_us);
             p->last_feed_us=feed_end;
@@ -200,6 +196,10 @@ bool sft_pacer_push(sft_pacer *p,const uint8_t *data,size_t size,
         pthread_mutex_unlock(&p->lock);free(copy);return false;
     }
 
+    /* Sample arrival, not submission: a frame is never submitted before
+     * presentation + target, so submission-time samples can only push the
+     * target up. */
+    remember_latency_locked(p,arrival_us-presentation);
     uint64_t due=presentation+p->target_latency_us;
     if(p->last_due_us&&due<p->last_due_us){
         due=p->last_due_us;
