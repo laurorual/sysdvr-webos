@@ -649,6 +649,13 @@ session_result frametap_run_stream_session(
             break;
         }
 
+        if (action == SDL_SHELL_ACTION_BACKGROUND) {
+            LOGF("[sft-session] app in background; closing the stream\n");
+            user_back = true;
+            atomic_store(&worker.running, false);
+            break;
+        }
+
         if (action == SDL_SHELL_ACTION_REPORT) {
             static const char request_report[4] = {'S', 'F', 'T', 'G'};
             if (send_console_message(&worker, request_report, sizeof(request_report), "SFTG")) {
