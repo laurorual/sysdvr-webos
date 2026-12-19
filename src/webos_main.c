@@ -782,6 +782,12 @@ static session_result run_stream_session(
             break;
         }
 
+        if (action == SDL_SHELL_ACTION_BACKGROUND) {
+            LOGF("[session] app in background; closing the stream\n");
+            user_back = true;
+            break;
+        }
+
         if (action_is_backish(action)) {
             LOGF(
                     "[session] user requested return to console selector\n");
@@ -992,6 +998,11 @@ static bool wait_for_preferred_console(
         if (action_is_backish(action)) {
             LOGF(
                     "[reconnect] user cancelled automatic reconnect (LEFT/Back)\n");
+            return false;
+        }
+
+        if (action == SDL_SHELL_ACTION_BACKGROUND) {
+            LOGF("[reconnect] app in background; not reconnecting\n");
             return false;
         }
 
@@ -1251,8 +1262,9 @@ int main(int argc, char **argv)
         }
 
         if (result == SESSION_RESULT_USER_BACK) {
-            LOGF(
-                    "[session] returning to selector by user request\n");
+            LOGF(shell.in_background
+                     ? "[session] app in background; returning to selector\n"
+                     : "[session] returning to selector by user request\n");
             app_ui_render_browser(
                 &ui,
                 &manager,
