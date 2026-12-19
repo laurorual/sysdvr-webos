@@ -52,7 +52,7 @@ Switch Frame Tap itself is still under active development. During testing, trans
 
 ## Requirements
 
-- LG TV with **webOS 5+**
+- LG TV with **webOS 4+**
 - Developer Mode or a compatible homebrew environment
 - Nintendo Switch on the same local network
 - One of:
