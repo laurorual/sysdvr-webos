@@ -212,17 +212,19 @@ log file, replaced on each launch, with a capture limit of **60 minutes or
 
 ## Release status
 
-**v1.2.0 beta** combines console-timestamp Frame Tap video pacing, adaptive audio buffering, optional SFTI gamepad forwarding, and local SFTG diagnostic reports. The SysDVR streaming backend remains unchanged.
+**v1.3.0 beta** combines three improvements since v1.2.0:
 
-For Frame Tap controller input, use Switch Frame Tap v0.7.20 or newer and enable **Controls from the viewer** (`viewer_input = 1`) on the console. The TV forwards the first SDL-recognized game controller; custom mappings and selecting among multiple controllers are not available yet.
+- The active stream now closes when webOS moves the app to the background. Returning to the app shows the console selector; choose a console to start streaming again.
+- Runtime NDL DirectMedia API selection adds support for webOS 4 while retaining the API 2 player for webOS 5+.
+- Frame Tap's adaptive pacer samples console-frame age at arrival, preventing its latency target from rising artificially over a session.
 
-Diagnostic reports require Switch Frame Tap v0.7.24 or newer. Press **F2** while streaming with an external keyboard. The report is saved locally in the app's preference-data directory, with its path shown in the app log. Reports are capped at 8 MiB and are not uploaded.
+The contributor reports testing Back/Home stream cleanup on an LG TV, Frame Tap video/audio on one webOS 4.10 Realtek TV, and the pacer over Wi-Fi at 720p60. Their reported pacer target remained around 17–19 ms for two minutes. These are contributor-reported results, not a claim that every supported firmware and hardware combination has been validated.
 
-The v1.2.0 build has passed host protocol/pacing tests and the webOS ARM cross-build. It has **not** yet had end-to-end validation with a physical Switch and LG TV; the first hardware pass is intentionally deferred until a Switch is available. Audio/video synchronization, controller mapping and the SFTG report round-trip should therefore be checked on real hardware before treating the new Frame Tap features as fully validated.
+**Compatibility notes:** webOS 4 API 1 does not accept presentation timestamps, so the TV displays frames when the pacer submits them. Frame Tap video/audio has been tested on one webOS 4.10 (Realtek k5lp) television; the SysDVR backend has not yet been tested on webOS 4. The API 2 runtime path for webOS 5+ also needs broader physical validation after this refactoring.
 
-Homebrew Channel upgrades from v1.1.3 to v1.2.0 are in-place. The one-time uninstall/reinstall remains necessary only for installations from v1.1.2 or older, due to the package-ID migration introduced in v1.1.3.
+The project remains a **beta release**. Frame Tap and its upstream sysmodule are still evolving, and the app has not been independently verified across all supported TVs, firmware versions, and streaming backends. Please share the app log and webOS version when reporting issues.
 
-**SysDVR WebOS remains a beta release** because Switch Frame Tap support and its upstream sysmodule are still evolving. SysDVR remains the mature/stable backend.
+Homebrew Channel upgrades from v1.1.3 onward remain in-place; the one-time uninstall/reinstall is required only for installations from v1.1.2 or older due to the package-ID migration introduced in v1.1.3.
 
 ## Credits
 
