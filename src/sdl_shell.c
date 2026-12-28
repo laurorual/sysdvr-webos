@@ -131,6 +131,29 @@ bool sdl_shell_poll(
             continue;
         }
 
+        /* System Back and Home send the app to the background without a key
+         * event; the app keeps running, so the stream must be closed here. */
+        if (ev.type == SDL_APP_WILLENTERBACKGROUND ||
+            ev.type == SDL_APP_DIDENTERBACKGROUND) {
+            if (!s->in_background) {
+                LOGF("[lifecycle] app moved to background\n");
+            }
+            s->in_background = true;
+            if (action != NULL) *action = SDL_SHELL_ACTION_BACKGROUND;
+            continue;
+        }
+
+        if (ev.type == SDL_APP_DIDENTERFOREGROUND ||
+            (ev.type == SDL_WINDOWEVENT &&
+             (ev.window.event == SDL_WINDOWEVENT_SHOWN ||
+              ev.window.event == SDL_WINDOWEVENT_RESTORED))) {
+            if (s->in_background) {
+                LOGF("[lifecycle] app back in foreground\n");
+            }
+            s->in_background = false;
+            continue;
+        }
+
         if (ev.type == SDL_KEYDOWN && ev.key.repeat == 0) {
             sdl_shell_action mapped =
                 action_from_key(ev.key.keysym.scancode);

@@ -15,7 +15,9 @@ typedef enum sdl_shell_action {
     SDL_SHELL_ACTION_RIGHT,
     SDL_SHELL_ACTION_OK,
     SDL_SHELL_ACTION_BACK,
-    SDL_SHELL_ACTION_REPORT
+    SDL_SHELL_ACTION_REPORT,
+    /* webOS moved the app to the background (system Back, Home, another app). */
+    SDL_SHELL_ACTION_BACKGROUND
 } sdl_shell_action;
 
 typedef struct sdl_shell {
@@ -24,6 +26,7 @@ typedef struct sdl_shell {
     int width;
     int height;
     bool quit_requested;
+    bool in_background;
 } sdl_shell;
 
 bool sdl_shell_preinit(void);
@@ -31,6 +34,7 @@ bool sdl_shell_open(sdl_shell *shell, const char *title);
 
 /*
  * Drains SDL events and returns at most one navigation action.
+ * SDL_SHELL_ACTION_BACKGROUND takes precedence over keys in the same batch.
  * false means the application window itself was asked to close.
  */
 bool sdl_shell_poll(
