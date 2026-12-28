@@ -53,6 +53,42 @@ static double mean_interval_ms(const sink *s,unsigned first,unsigned end)
     return (double)(s->times[end-1u]-s->times[first])/(double)(end-first-1u)/1000.0;
 }
 
+typedef struct latency_sink {
+    unsigned count;
+    uint64_t late_sum_us;
+} latency_sink;
+
+static bool latency_feed(void *ctx,const uint8_t *data,size_t size,uint64_t pts)
+{
+    (void)pts;
+    latency_sink *s=ctx;uint64_t presentation=0;
+    if(size!=sizeof(presentation))return false;
+    memcpy(&presentation,data,sizeof(presentation));
+    if(++s->count>180)s->late_sum_us+=now_us()-presentation;
+    return true;
+}
+
+/* Console age 12-24 ms, as measured on an LG TV over Wi-Fi. The target
+ * must settle near its 95th percentile and must not keep growing. */
+static double steady_latency_ms(void)
+{
+    static const uint32_t ages[]={12000,18000,24000,15000,21000,13000,23000,17000};
+    latency_sink s={0};
+    sft_pacer *p=sft_pacer_create(latency_feed,&s);
+    if(!p)return 1e9;
+    uint64_t base=now_us()+30000;
+    for(unsigned i=0;i<240;++i){
+        uint64_t presentation=base+(uint64_t)i*16667u;
+        uint32_t age=ages[i%(sizeof(ages)/sizeof(ages[0]))];
+        uint64_t arrival=presentation+age,now=now_us();
+        if(arrival>now)sleep_ms((long)((arrival-now)/1000u));
+        (void)sft_pacer_push(p,(const uint8_t*)&presentation,sizeof(presentation),
+                             now_us(),age,(uint64_t)i*16667u);
+    }
+    sleep_ms(150);sft_pacer_destroy(p);
+    return s.count>180?(double)s.late_sum_us/(double)(s.count-180u)/1000.0:1e9;
+}
+
 int main(void)
 {
     sink s={.in_order=1,.fail_at=-1};
@@ -98,6 +134,9 @@ int main(void)
     unsigned id=99;
     check(!sft_pacer_push(p,(const uint8_t*)&id,sizeof(id),now_us(),0,0),"push refused after failure");
     sft_pacer_destroy(p);
-    printf("Frame Tap presentation pacer: %s (60fps mean %.2fms)\n",failures?"FAILED":"PASS",mean60);
+    double steady=steady_latency_ms();
+    check(steady<35.0,"steady console jitter keeps presentation latency low");
+    printf("Frame Tap presentation pacer: %s (60fps mean %.2fms, steady latency %.1fms)\n",
+           failures?"FAILED":"PASS",mean60,steady);
     return failures?1:0;
 }
