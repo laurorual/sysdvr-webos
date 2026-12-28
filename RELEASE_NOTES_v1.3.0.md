@@ -24,4 +24,8 @@ This beta release includes the three community contributions merged after v1.2.0
 - For the pacer change, the contributor reports a 720p60 Wi-Fi test with the target latency stable around 17–19 ms over two minutes, instead of continuing to climb.
 - The webOS 4 test was performed on one TV as described above. This release has not yet been independently validated across all supported webOS generations, devices, and both streaming backends. Please report regressions with the app log and your TV's webOS version.
 
+## Build note
+
+The build fetches a pinned `webos-userland` revision for NDL declarations and a link-time symbol stub. The stub is not bundled as a runtime dependency; the TV firmware provides the NDL library.
+
 **This is a beta release for community testing.** The SysDVR backend remains the more mature streaming path; Switch Frame Tap and its upstream sysmodule are still evolving.

@@ -61,7 +61,8 @@ if(SYSDVR_BUILD_WEBOS)
         FetchContent_Declare(webos_userland
             GIT_REPOSITORY https://github.com/webosbrew/webos-userland.git
             GIT_TAG 00a5f8721e15d5c10030b99b2f3e73e0c527bcce
-            GIT_SHALLOW TRUE
+            # Keep the pinned commit checkout non-shallow. CMake 3.x does not
+            # support shallow FetchContent clones of an unadvertised commit SHA.
             SOURCE_SUBDIR do-not-add-this-project
         )
         FetchContent_MakeAvailable(webos_userland)
