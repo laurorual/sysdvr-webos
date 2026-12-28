@@ -16,6 +16,9 @@ typedef enum ndl_feed_result {
     NDL_FEED_ERROR = 2
 } ndl_feed_result;
 
+/* NDL DirectMedia API on this TV: 2 on webOS 5+, 1 on webOS 3.5 - 4.x. */
+int ndl_media_api_version(void);
+
 ndl_media *ndl_media_create(const char *app_id);
 
 /*

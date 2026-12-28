@@ -1,7 +1,9 @@
 #include "sft/audio.h"
 #include "sysdvr/log.h"
+#include "sysdvr/ndl_media.h"
 
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
 #define SFT_AUDIO_PACKET_KEEP_MS 80u
@@ -28,6 +30,13 @@ bool sft_audio_open(sft_audio *a)
 {
     if (a == NULL) return false;
     memset(a, 0, sizeof(*a));
+
+    /* On webOS 3.5 - 4.x (NDL API 1), SDL's webOS audio driver crashes inside
+     * libkadaptor (delete_flow) on some Realtek SoCs. Those releases also ship
+     * PulseAudio, which works. */
+    if (ndl_media_api_version() == 1 && getenv("SDL_AUDIODRIVER") == NULL) {
+        setenv("SDL_AUDIODRIVER", "pulseaudio", 1);
+    }
 
     if (SDL_InitSubSystem(SDL_INIT_AUDIO) != 0) {
         LOGF("[sft-audio] SDL audio init failed: %s\n", SDL_GetError());

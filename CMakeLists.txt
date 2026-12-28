@@ -127,6 +127,8 @@ if(SYSDVR_BUILD_WEBOS)
         src/sft_pacer.c
         src/sft_input.c
         src/ndl_media.c
+        src/ndl_media_v1.c
+        src/ndl_media_v2.c
         src/sdl_shell.c
         src/ui.c
     )
@@ -147,8 +149,14 @@ if(SYSDVR_BUILD_WEBOS)
         ${SDL2_LIBRARY_DIRS}
     )
 
+    set_source_files_properties(src/ndl_media_v1.c PROPERTIES
+        COMPILE_DEFINITIONS NDL_DIRECTMEDIA_API_VERSION=1
+    )
+    set_source_files_properties(src/ndl_media_v2.c PROPERTIES
+        COMPILE_DEFINITIONS NDL_DIRECTMEDIA_API_VERSION=2
+    )
+
     target_compile_definitions(sysdvr-webos PRIVATE
-        NDL_DIRECTMEDIA_API_VERSION=2
         _POSIX_C_SOURCE=200809L
         SYSDVR_APP_VERSION="${PROJECT_VERSION}-beta"
     )
@@ -177,6 +185,7 @@ if(SYSDVR_BUILD_WEBOS)
         ${SDL2_TTF_LIBRARY}
         ${NDL_LIBRARIES}
         pthread
+        dl
         rt
         m
     )
